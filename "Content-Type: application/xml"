@@ -1,0 +1,104 @@
+{
+  "name": "CRM Lovable | NF-e XML → PDF",
+  "nodes": [
+    {
+      "id": "WebhookNF",
+      "name": "Carregar XML NF-e",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [200, 300],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "crm/nfe/upload",
+        "responseMode": "onReceived",
+        "responseCode": 200,
+        "responseData": "json",
+        "responseBody": {
+          "status": "NF-e recebida com sucesso"
+        }
+      }
+    },
+    {
+      "id": "XMLtoJSON",
+      "name": "XML → JSON",
+      "type": "n8n-nodes-base.xml",
+      "typeVersion": 1,
+      "position": [420, 300],
+      "parameters": {
+        "options": {
+          "ignoreAttributes": false
+        },
+        "propertyName": "data",
+        "sourceKey": "binary.data"
+      }
+    },
+    {
+      "id": "ExtrairDados",
+      "name": "Extrair Dados NF-e",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [640, 300],
+      "parameters": {
+        "language": "javascript",
+        "code": "const data = $json;\n\nconst root =\n  data.nfeProc?.NFe?.infNFe ||\n  data.nfeproc?.nfe?.infnfe ||\n  data.NFe?.infNFe ||\n  data.nfe?.infnfe;\n\nif (!root) {\n  throw new Error('Estrutura NF-e não encontrada');\n}\n\nlet det = root.det;\nif (!Array.isArray(det)) det = [det];\n\nconst itens = det.map(d => ({\n  codigo: d.prod.cProd,\n  descricao: d.prod.xProd,\n  quantidade: d.prod.qCom,\n  valorUnitario: d.prod.vUnCom,\n  valorTotal: d.prod.vProd\n}));\n\nreturn [{\n  json: {\n    chave: root.$?.Id,\n    emitente: root.emit,\n    destinatario: root.dest,\n    itens,\n    total: root.total?.ICMSTot?.vNF\n  }\n}];"
+      }
+    },
+    {
+      "id": "GerarHTML",
+      "name": "Gerar HTML NF-e",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [860, 300],
+      "parameters": {
+        "language": "javascript",
+        "code": "const nfe = $json;\n\nconst html = `\n<html>\n<head>\n<meta charset=\"utf-8\" />\n<style>\nbody { font-family: Arial; font-size: 12px; }\ntable { width: 100%; border-collapse: collapse; }\nth, td { border: 1px solid #000; padding: 4px; }\n</style>\n</head>\n<body>\n<h2>NF-e</h2>\n<p><strong>Emitente:</strong> ${nfe.emitente.xNome}</p>\n<p><strong>Destinatário:</strong> ${nfe.destinatario.xNome}</p>\n<table>\n<tr><th>Produto</th><th>Qtd</th><th>Total</th></tr>\n${nfe.itens.map(i => `<tr><td>${i.descricao}</td><td>${i.quantidade}</td><td>${i.valorTotal}</td></tr>`).join('')}\n</table>\n<h3>Total NF-e: R$ ${nfe.total}</h3>\n</body>\n</html>`;\n\nreturn [{ json: { html, nfe } }];"
+      }
+    },
+    {
+      "id": "HTMLtoPDF",
+      "name": "Converter para PDF",
+      "type": "n8n-nodes-base.htmlToPdf",
+      "typeVersion": 1,
+      "position": [1080, 300],
+      "parameters": {
+        "html": "={{$json.html}}",
+        "options": {
+          "format": "A4"
+        }
+      }
+    },
+    {
+      "id": "EnviarCRM",
+      "name": "Enviar ao CRM Lovable",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [1300, 300],
+      "parameters": {
+        "method": "POST",
+        "url": "http://SEU_CRM_LOVABLE/api/nfe",
+        "sendBinaryData": true,
+        "binaryPropertyName": "data",
+        "jsonParameters": true,
+        "bodyParametersJson": "={{ { chave: $json.nfe?.chave } }}"
+      }
+    }
+  ],
+  "connections": {
+    "Carregar XML NF-e": {
+      "main": [[{ "node": "XML → JSON", "type": "main", "index": 0 }]]
+    },
+    "XML → JSON": {
+      "main": [[{ "node": "Extrair Dados NF-e", "type": "main", "index": 0 }]]
+    },
+    "Extrair Dados NF-e": {
+      "main": [[{ "node": "Gerar HTML NF-e", "type": "main", "index": 0 }]]
+    },
+    "Gerar HTML NF-e": {
+      "main": [[{ "node": "Converter para PDF", "type": "main", "index": 0 }]]
+    },
+    "Converter para PDF": {
+      "main": [[{ "node": "Enviar ao CRM Lovable", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": true
+}
